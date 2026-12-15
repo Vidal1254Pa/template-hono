@@ -93,7 +93,7 @@ jobs:
           cx_client_id: ${{ secrets.CX_CLIENT_ID }}
           cx_client_secret: ${{ secrets.CX_CLIENT_SECRET }}
           branch: ${{ github.ref_name }}
-          scan_params: --scan-types sast,sca --threshold sast-critical=1;sast-high=1;sca-critical=1;sca-high=1
+          scan_params: '--scan-types sast,sca --threshold "sast-critical=1;sast-high=1;sca-critical=1;sca-high=1"'
 
   container:
     name: Contenedor
