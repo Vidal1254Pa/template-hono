@@ -25,7 +25,15 @@ env:
 jobs:
   quality:
     name: Calidad
-    runs-on: ubuntu-latest
+    runs-on: &ci_runner >-
+      ${{ fromJSON(
+        github.repository_owner == 'DLabsPeru' && github.event.repository.private
+        && github.event_name != 'pull_request'
+        && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref_type == 'tag')
+        && vars.DESTINY_RUNNERS_ENABLED == 'true'
+        && '{"group":"destiny-peru-ci-cd","labels":["self-hosted","Linux","X64"]}'
+        || '{"labels":["ubuntu-latest"]}'
+      ) }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +87,7 @@ jobs:
   checkmarx:
     name: Checkmarx One
     if: github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref_type == 'tag') && vars.CHECKMARX_ENABLED == 'true'
-    runs-on: ubuntu-latest
+    runs-on: *ci_runner
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,7 +107,7 @@ jobs:
     name: Contenedor
     needs: [quality, checkmarx]
     if: ${{ !cancelled() && needs.quality.result == 'success' && (needs.checkmarx.result == 'success' || needs.checkmarx.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: *ci_runner
     timeout-minutes: 15
     permissions:
       contents: read
@@ -107,7 +115,14 @@ jobs:
     # GitHub restringe el token del PR. Solo las ramas/etiquetas de confianza publican.
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref_type == 'tag') }}
+      LOCAL_IMAGE: scaffold-ci:${{ github.run_id }}-${{ github.run_attempt }}
+      SMOKE_CONTAINER: scaffold-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      - name: Aislar configuración de Docker
+        run: |
+          config="$RUNNER_TEMP/$SMOKE_CONTAINER"
+          mkdir -p "$config"
+          printf 'DOCKER_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -125,16 +140,18 @@ jobs:
         with:
           context: .
           load: true
-          tags: scaffold:ci
+          tags: ${{ env.LOCAL_IMAGE }}
           labels: ${{ steps.metadata.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Probar la imagen antes de publicar
         run: |
-          docker run --name scaffold-ci -d -p 127.0.0.1:8080:3000 scaffold:ci
-          trap 'docker logs scaffold-ci; docker rm -f scaffold-ci' EXIT
+          docker create --name "$SMOKE_CONTAINER" --publish 127.0.0.1::3000 "$LOCAL_IMAGE"
+          trap 'docker logs "$SMOKE_CONTAINER"; docker rm -f "$SMOKE_CONTAINER" >/dev/null' EXIT
+          docker start "$SMOKE_CONTAINER"
+          base_url="http://$(docker port "$SMOKE_CONTAINER" 3000/tcp)"
           curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors \
-            http://127.0.0.1:8080/health | jq -e '.status == "ok"'
+            "$base_url/health" | jq -e '.status == "ok"'
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: env.PUBLISH == 'true'
         with:
@@ -147,6 +164,11 @@ jobs:
           IMAGE_TAGS: ${{ steps.metadata.outputs.tags }}
         run: |
           while IFS= read -r tag; do
-            docker tag scaffold:ci "$tag"
+            docker tag "$LOCAL_IMAGE" "$tag"
             docker push "$tag"
           done <<< "$IMAGE_TAGS"
+      - name: Retirar recursos de la prueba
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        run: |
+          docker rm -f "$SMOKE_CONTAINER" >/dev/null 2>&1 || true
+          docker image rm "$LOCAL_IMAGE" >/dev/null 2>&1 || true
