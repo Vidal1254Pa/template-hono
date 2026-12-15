@@ -57,8 +57,6 @@ Lee [la guía de contribución](CONTRIBUTING.md) para las convenciones de ramas,
 
 ## GitHub Actions y contenedor
 
-En un repositorio privado de `DLabsPeru`, habilita `DESTINY_RUNNERS_ENABLED=true` en **Settings → Secrets and variables → Actions → Variables** y asigna acceso al grupo `destiny-peru-ci-cd` con etiquetas `self-hosted`, `Linux` y `X64`. Así, `main` y las etiquetas de release usan los servidores de DestinyLabs. Los PR y las plantillas públicas usan runners de GitHub. El runner de DestinyLabs necesita Docker con acceso al daemon, `curl` y `jq`. [Acceso a grupos de runners](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access).
-
 Cada PR ejecuta `Calidad` y construye y prueba una imagen en `Contenedor`. El pipeline publica esa imagen en GHCR desde `main` con la etiqueta `edge`, y desde etiquetas semánticas como `v1.2.3` que apunten a un commit de la rama principal. Cada imagen publicada también lleva una etiqueta con el SHA. GHCR gestiona la visibilidad del paquete por separado. [Documentación de GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
 
 Para probar el contenedor localmente:
