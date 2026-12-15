@@ -1,0 +1,11 @@
+.git
+.github
+.husky
+node_modules
+.next
+dist
+coverage
+.scannerwork
+.env*
+*.log
+*.tsbuildinfo
